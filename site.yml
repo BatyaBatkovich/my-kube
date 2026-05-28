@@ -1,0 +1,50 @@
+---
+# k3s HA cluster deployment
+#
+# Topology:
+#   - 3 control-plane nodes (VLAN 20) with embedded etcd
+#   - 3 worker nodes (VLAN 30)
+#   - kube-vip DaemonSet provides VIP 192.168.20.100:6443
+#
+# Usage:
+#   ansible-galaxy collection install -r requirements.yml
+#   ansible-playbook site.yml
+#
+# To redeploy from scratch:
+#   ansible-playbook reset.yml && ansible-playbook site.yml
+
+# ── Phase 1: OS preparation (all nodes) ──────────────────────────────────────
+- name: Prepare all nodes
+  hosts: k3s_cluster
+  gather_facts: true
+  roles:
+    - role: common
+
+# ── Phase 2: Bootstrap first control-plane node (cluster-init) ───────────────
+- name: Bootstrap first control-plane node
+  hosts: masters[0]
+  gather_facts: true
+  roles:
+    - role: k3s_server_init
+
+# ── Phase 3: Join remaining control-plane nodes (one at a time) ──────────────
+- name: Join additional control-plane nodes
+  hosts: masters[1:]
+  gather_facts: true
+  serial: 1
+  roles:
+    - role: k3s_server_join
+
+# ── Phase 4: Join worker nodes ───────────────────────────────────────────────
+- name: Join worker nodes
+  hosts: workers
+  gather_facts: true
+  roles:
+    - role: k3s_agent
+
+# ── Phase 5: Fetch kubeconfig to controller ──────────────────────────────────
+- name: Fetch kubeconfig to local controller
+  hosts: masters[0]
+  gather_facts: false
+  roles:
+    - role: kubeconfig

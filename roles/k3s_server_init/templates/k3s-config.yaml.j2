@@ -1,0 +1,38 @@
+# k3s server configuration — first control-plane node (--cluster-init)
+# Managed by Ansible. Do not edit manually.
+
+cluster-init: true
+node-ip: "{{ ansible_host }}"
+
+tls-san:
+{% for san in k3s_tls_san %}
+  - "{{ san }}"
+{% endfor %}
+
+cluster-cidr: "{{ k3s_cluster_cidr }}"
+service-cidr: "{{ k3s_service_cidr }}"
+
+flannel-backend: "{{ k3s_flannel_backend }}"
+flannel-iface: "{{ kube_vip_interface }}"
+
+disable:
+{% for item in k3s_disable %}
+  - "{{ item }}"
+{% endfor %}
+
+etcd-expose-metrics: true
+
+kube-controller-manager-arg:
+  - "bind-address=0.0.0.0"
+  - "node-monitor-period=4s"
+  - "node-monitor-grace-period=16s"
+
+kube-scheduler-arg:
+  - "bind-address=0.0.0.0"
+
+kube-proxy-arg:
+  - "metrics-bind-address=0.0.0.0"
+
+kubelet-arg:
+  - "max-pods=110"
+  - "node-status-update-frequency=4s"

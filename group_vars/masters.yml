@@ -1,0 +1,12 @@
+---
+# Firewall ports opened on every master node.
+k3s_master_firewall_ports:
+  - { port: "6443",       proto: "tcp" }   # Kubernetes API
+  - { port: "2379-2380",  proto: "tcp" }   # etcd (peer + client)
+  - { port: "10250",      proto: "tcp" }   # kubelet
+  - { port: "10257",      proto: "tcp" }   # kube-controller-manager metrics
+  - { port: "10259",      proto: "tcp" }   # kube-scheduler metrics
+  - { port: "8472",       proto: "udp" }   # Flannel VXLAN
+  - { port: "51820",      proto: "udp" }   # Flannel WireGuard (IPv4)
+  - { port: "51821",      proto: "udp" }   # Flannel WireGuard (IPv6)
+  - { port: "2112",       proto: "tcp" }   # kube-vip Prometheus metrics

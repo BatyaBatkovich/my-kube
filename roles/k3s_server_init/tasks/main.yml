@@ -1,0 +1,144 @@
+---
+# ── Check existing installation ───────────────────────────────────────────────
+
+- name: Check if k3s binary is present
+  stat:
+    path: /usr/local/bin/k3s
+  register: _k3s_bin
+
+- name: Get installed k3s version
+  command: /usr/local/bin/k3s --version
+  register: _k3s_installed_version
+  changed_when: false
+  failed_when: false
+  when: _k3s_bin.stat.exists
+
+- name: Determine if k3s installation is needed
+  set_fact:
+    _k3s_needs_install: >-
+      {{ not _k3s_bin.stat.exists
+         or (k3s_version not in (_k3s_installed_version.stdout | default(''))) }}
+
+# ── Configuration ─────────────────────────────────────────────────────────────
+
+- name: Create /etc/rancher/k3s directory
+  file:
+    path: /etc/rancher/k3s
+    state: directory
+    owner: root
+    group: root
+    mode: '0750'
+
+- name: Write k3s server config (cluster-init)
+  template:
+    src: k3s-config.yaml.j2
+    dest: /etc/rancher/k3s/config.yaml
+    owner: root
+    group: root
+    mode: '0600'
+  register: _k3s_config_changed
+
+# ── Kill k3s cleanly if config changed and service is running ─────────────────
+# Use k3s-killall.sh instead of systemctl restart to properly stop containerd-shim
+
+- name: Check k3s service state
+  command: systemctl is-active k3s
+  register: _k3s_active
+  failed_when: false
+  changed_when: false
+
+- name: Kill k3s cleanly to apply config change
+  shell: /usr/local/bin/k3s-killall.sh
+  when:
+    - _k3s_config_changed.changed
+    - _k3s_active.stdout == 'active'
+    - _k3s_bin.stat.exists
+
+# ── Download & install ────────────────────────────────────────────────────────
+
+- name: Download k3s install script
+  get_url:
+    url: "{{ k3s_install_url }}"
+    dest: /tmp/k3s-install.sh
+    mode: '0755'
+    force: true
+  when: _k3s_needs_install
+
+- name: Install k3s server (cluster-init, skip start)
+  environment:
+    INSTALL_K3S_VERSION: "{{ k3s_version }}"
+    INSTALL_K3S_EXEC: "server"
+    INSTALL_K3S_SKIP_START: "true"
+    INSTALL_K3S_SELINUX_WARN: "true"
+  command: /tmp/k3s-install.sh
+  when: _k3s_needs_install
+
+# ── Start ─────────────────────────────────────────────────────────────────────
+
+- name: Enable k3s service
+  systemd:
+    name: k3s
+    enabled: true
+    daemon_reload: true
+
+- name: Start k3s service
+  systemd:
+    name: k3s
+    state: started
+
+# ── Readiness checks ──────────────────────────────────────────────────────────
+
+- name: Wait for k3s API server to become ready
+  wait_for:
+    host: "{{ ansible_host }}"
+    port: "{{ k3s_api_port }}"
+    delay: 10
+    timeout: 180
+
+- name: Wait for k3s node token to be generated
+  wait_for:
+    path: /var/lib/rancher/k3s/server/token
+    timeout: 120
+
+- name: Wait for the first master node to reach Ready state
+  command: /usr/local/bin/k3s kubectl get node {{ ansible_fqdn | lower }} -o jsonpath='{.status.conditions[-1].type}'
+  register: _node_ready
+  until: _node_ready.stdout == "Ready"
+  retries: 30
+  delay: 10
+  changed_when: false
+
+# ── kube-vip deployment ───────────────────────────────────────────────────────
+
+- name: Ensure k3s manifests auto-deploy directory exists
+  file:
+    path: /var/lib/rancher/k3s/server/manifests
+    state: directory
+    owner: root
+    group: root
+    mode: '0750'
+
+- name: Deploy kube-vip manifest via k3s auto-deploy
+  template:
+    src: kube-vip.yaml.j2
+    dest: /var/lib/rancher/k3s/server/manifests/kube-vip.yaml
+    owner: root
+    group: root
+    mode: '0640'
+
+- name: Wait for kube-vip DaemonSet to be created
+  command: >
+    /usr/local/bin/k3s kubectl -n kube-system get daemonset kube-vip-ds
+    -o jsonpath='{.status.numberReady}'
+  register: _kvip_ready
+  until: _kvip_ready.stdout | int >= 1
+  retries: 24
+  delay: 10
+  changed_when: false
+
+- name: Wait for kube-vip to acquire the VIP
+  wait_for:
+    host: "{{ k3s_vip }}"
+    port: "{{ k3s_api_port }}"
+    delay: 5
+    timeout: 120

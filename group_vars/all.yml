@@ -1,0 +1,64 @@
+---
+# ── k3s version ───────────────────────────────────────────────────────────────
+# Pin the k3s version explicitly; update deliberately.
+k3s_version: "v1.32.3+k3s1"
+k3s_install_url: "https://get.k3s.io"
+
+# ── HA Virtual IP (kube-vip) ──────────────────────────────────────────────────
+# VIP on VLAN 20 (master subnet). Must be free in 192.168.20.0/24.
+k3s_vip: "192.168.20.100"
+k3s_api_port: 6443
+
+# ── kube-vip ──────────────────────────────────────────────────────────────────
+kube_vip_version: "v0.8.7"
+kube_vip_interface: "eth0"
+
+# ── Network CIDRs ─────────────────────────────────────────────────────────────
+k3s_cluster_cidr: "10.42.0.0/16"
+k3s_service_cidr: "10.43.0.0/16"
+k3s_flannel_backend: "vxlan"
+
+# ── TLS SANs for the API server certificate ───────────────────────────────────
+k3s_tls_san:
+  - "192.168.20.100"        # VIP
+  - "192.168.20.20"
+  - "192.168.20.21"
+  - "192.168.20.22"
+  - "FRK3SMAST01P"
+  - "FRK3SMAST02P"
+  - "FRK3SMAST03P"
+  - "FRK3SMAST01P.cyberbaby.lab"
+  - "FRK3SMAST02P.cyberbaby.lab"
+  - "FRK3SMAST03P.cyberbaby.lab"
+
+# ── Components to disable on server nodes ────────────────────────────────────
+# servicelb: replaced by kube-vip for VIP, MetalLB can be added later
+# traefik: opinionated ingress — deploy separately if needed
+k3s_disable:
+  - "servicelb"
+  - "traefik"
+
+# ── Firewall source CIDRs allowed to reach the API ───────────────────────────
+k3s_api_allowed_cidrs:
+  - "192.168.20.0/24"   # masters VLAN
+  - "192.168.30.0/24"   # workers VLAN
+
+# ── Domain ────────────────────────────────────────────────────────────────────
+k3s_domain: "cyberbaby.lab"
+
+# ── /etc/hosts entries injected on every node ────────────────────────────────
+k3s_hosts_entries:
+  - ip: "192.168.20.20"
+    hostnames: "FRK3SMAST01P.cyberbaby.lab FRK3SMAST01P"
+  - ip: "192.168.20.21"
+    hostnames: "FRK3SMAST02P.cyberbaby.lab FRK3SMAST02P"
+  - ip: "192.168.20.22"
+    hostnames: "FRK3SMAST03P.cyberbaby.lab FRK3SMAST03P"
+  - ip: "192.168.30.10"
+    hostnames: "FRK3SWORK01P.cyberbaby.lab FRK3SWORK01P"
+  - ip: "192.168.30.11"
+    hostnames: "FRK3SWORK02P.cyberbaby.lab FRK3SWORK02P"
+  - ip: "192.168.30.12"
+    hostnames: "FRK3SWORK03P.cyberbaby.lab FRK3SWORK03P"
+  - ip: "192.168.20.100"
+    hostnames: "k3s-api.cyberbaby.lab k3s-api"

@@ -1,0 +1,8 @@
+---
+# Firewall ports opened on every worker node.
+k3s_worker_firewall_ports:
+  - { port: "10250",       proto: "tcp" }   # kubelet
+  - { port: "8472",        proto: "udp" }   # Flannel VXLAN
+  - { port: "51820",       proto: "udp" }   # Flannel WireGuard (IPv4)
+  - { port: "30000-32767", proto: "tcp" }   # NodePort services
+  - { port: "30000-32767", proto: "udp" }   # NodePort services

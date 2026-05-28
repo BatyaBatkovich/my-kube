@@ -1,0 +1,10 @@
+---
+# Ansible Galaxy collections required by this project.
+#
+# Install with:
+#   ansible-galaxy collection install -r requirements.yml
+collections:
+  - name: ansible.posix
+    # Provides: firewalld, sysctl, synchronize
+  - name: community.general
+    # Provides: ini_file, json_query, and misc utilities

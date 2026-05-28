@@ -1,0 +1,63 @@
+---
+# Completely removes k3s from all nodes.
+#
+# !! DESTRUCTIVE — all cluster data will be lost !!
+#
+# Usage:
+#   ansible-playbook reset.yml
+#   ansible-playbook reset.yml --limit masters[0]   # single node
+
+- name: Uninstall k3s from worker nodes
+  hosts: workers
+  gather_facts: false
+  tasks:
+    - name: Run k3s-agent uninstall script
+      command: /usr/local/bin/k3s-agent-uninstall.sh
+      args:
+        removes: /usr/local/bin/k3s-agent-uninstall.sh
+      ignore_errors: true
+
+    - name: Remove k3s data directory on worker
+      file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /etc/rancher
+        - /var/lib/rancher
+        - /run/k3s
+        - /run/flannel
+
+- name: Uninstall k3s from control-plane nodes
+  hosts: masters
+  gather_facts: false
+  tasks:
+    - name: Run k3s server uninstall script
+      command: /usr/local/bin/k3s-uninstall.sh
+      args:
+        removes: /usr/local/bin/k3s-uninstall.sh
+      ignore_errors: true
+
+    - name: Remove k3s data directory on master
+      file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /etc/rancher
+        - /var/lib/rancher
+        - /run/k3s
+        - /run/flannel
+
+    - name: Remove k3s install script cache
+      file:
+        path: /tmp/k3s-install.sh
+        state: absent
+
+- name: Remove kubeconfig from controller
+  hosts: localhost
+  gather_facts: false
+  become: false
+  tasks:
+    - name: Remove k3s kubeconfig
+      file:
+        path: "{{ lookup('env', 'HOME') }}/.kube/k3s-cyberbaby.yaml"
+        state: absent

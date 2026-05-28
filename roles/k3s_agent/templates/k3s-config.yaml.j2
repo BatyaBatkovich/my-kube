@@ -1,0 +1,11 @@
+# k3s agent configuration — worker node
+# Connects to the control-plane via the kube-vip VIP.
+# Managed by Ansible. Do not edit manually.
+
+server: "https://{{ k3s_vip }}:{{ k3s_api_port }}"
+token: "{{ _k3s_node_token }}"
+node-ip: "{{ ansible_host }}"
+
+kubelet-arg:
+  - "max-pods=110"
+  - "node-status-update-frequency=4s"

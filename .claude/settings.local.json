@@ -1,0 +1,10 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(ansible*)",
+      "Bash(ansible-galaxy*)",
+      "Bash(ssh*)",
+      "Bash(kubectl*)"
+    ]
+  }
+}

@@ -1,0 +1,182 @@
+---
+# ── /etc/hosts ───────────────────────────────────────────────────────────────
+
+- name: Disable cloud-init management of /etc/hosts
+  lineinfile:
+    path: /etc/cloud/cloud.cfg
+    regexp: '^manage_etc_hosts'
+    line: 'manage_etc_hosts: localhost'
+    create: false
+  ignore_errors: true
+
+- name: Inject static k3s node entries into /etc/hosts
+  blockinfile:
+    path: /etc/hosts
+    marker: "# {mark} k3s cluster nodes"
+    block: |
+      {% for entry in k3s_hosts_entries %}
+      {{ entry.ip }} {{ entry.hostnames }}
+      {% endfor %}
+
+# ── Required packages ─────────────────────────────────────────────────────────
+
+- name: Wait for cloud-init automatic dnf/rpm to complete
+  command: pgrep -x dnf
+  register: _dnf_running
+  until: _dnf_running.rc != 0
+  retries: 60
+  delay: 10
+  changed_when: false
+  failed_when: false
+
+- name: Import Rancher RPM signing key
+  rpm_key:
+    key: https://rpm.rancher.io/public.key
+    state: present
+  register: _rpm_key_result
+  until: _rpm_key_result is not failed
+  retries: 5
+  delay: 10
+
+- name: Add Rancher k3s SELinux RPM repository
+  yum_repository:
+    name: rancher-k3s-common-stable
+    description: Rancher K3s Common (stable)
+    baseurl: https://rpm.rancher.io/k3s/stable/common/centos/9/noarch
+    enabled: true
+    gpgcheck: true
+    gpgkey: https://rpm.rancher.io/public.key
+    repo_gpgcheck: false
+
+- name: Install k3s-selinux and required packages
+  dnf:
+    name:
+      - k3s-selinux
+      - container-selinux
+      - iptables-nft
+      - curl
+      - policycoreutils-python-utils
+    state: present
+    disable_gpg_check: false
+  notify: Reload SELinux policy
+
+# ── Kernel modules ────────────────────────────────────────────────────────────
+
+- name: Load required kernel modules
+  community.general.modprobe:
+    name: "{{ item }}"
+    state: present
+  loop:
+    - overlay
+    - br_netfilter
+    - ip_vs
+    - ip_vs_rr
+    - ip_vs_wrr
+    - ip_vs_sh
+    - nf_conntrack
+
+- name: Persist kernel modules across reboots
+  copy:
+    dest: /etc/modules-load.d/k3s.conf
+    content: |
+      overlay
+      br_netfilter
+      ip_vs
+      ip_vs_rr
+      ip_vs_wrr
+      ip_vs_sh
+      nf_conntrack
+    owner: root
+    group: root
+    mode: '0644'
+
+# ── sysctl ────────────────────────────────────────────────────────────────────
+
+- name: Apply sysctl parameters for Kubernetes networking
+  ansible.posix.sysctl:
+    name: "{{ item.key }}"
+    value: "{{ item.value }}"
+    sysctl_file: /etc/sysctl.d/99-k3s.conf
+    state: present
+    reload: true
+  loop:
+    - { key: "net.ipv4.ip_forward",                 value: "1" }
+    - { key: "net.ipv6.conf.all.forwarding",         value: "1" }
+    - { key: "net.bridge.bridge-nf-call-iptables",   value: "1" }
+    - { key: "net.bridge.bridge-nf-call-ip6tables",  value: "1" }
+    - { key: "net.ipv4.conf.all.rp_filter",          value: "0" }
+    - { key: "fs.inotify.max_user_watches",          value: "524288" }
+    - { key: "fs.inotify.max_user_instances",        value: "512" }
+    - { key: "vm.overcommit_memory",                 value: "1" }
+
+# ── Swap ──────────────────────────────────────────────────────────────────────
+
+- name: Disable swap immediately
+  command: swapoff -a
+  changed_when: false
+
+- name: Remove swap entries from /etc/fstab
+  replace:
+    path: /etc/fstab
+    regexp: '^([^#].*\s+swap\s+.*)$'
+    replace: '# \1'
+
+# ── Firewalld: trusted CIDRs ─────────────────────────────────────────────────
+
+- name: Trust k3s cluster CIDR in firewalld
+  ansible.posix.firewalld:
+    source: "{{ item }}"
+    zone: trusted
+    state: enabled
+    permanent: true
+    immediate: true
+  loop:
+    - "{{ k3s_cluster_cidr }}"
+    - "{{ k3s_service_cidr }}"
+
+- name: Open master firewall ports
+  ansible.posix.firewalld:
+    port: "{{ item.port }}/{{ item.proto }}"
+    zone: public
+    state: enabled
+    permanent: true
+    immediate: true
+  loop: "{{ k3s_master_firewall_ports }}"
+  when: inventory_hostname in groups['masters']
+
+- name: Open worker firewall ports
+  ansible.posix.firewalld:
+    port: "{{ item.port }}/{{ item.proto }}"
+    zone: public
+    state: enabled
+    permanent: true
+    immediate: true
+  loop: "{{ k3s_worker_firewall_ports }}"
+  when: inventory_hostname in groups['workers']
+
+- name: Allow all traffic from master VLAN on masters
+  ansible.posix.firewalld:
+    rich_rule: 'rule family="ipv4" source address="192.168.20.0/24" accept'
+    zone: public
+    state: enabled
+    permanent: true
+    immediate: true
+  when: inventory_hostname in groups['masters']
+
+- name: Allow all traffic from worker VLAN on masters (for kubelet/metrics)
+  ansible.posix.firewalld:
+    rich_rule: 'rule family="ipv4" source address="192.168.30.0/24" accept'
+    zone: public
+    state: enabled
+    permanent: true
+    immediate: true
+  when: inventory_hostname in groups['masters']
+
+- name: Allow all traffic from master VLAN on workers
+  ansible.posix.firewalld:
+    rich_rule: 'rule family="ipv4" source address="192.168.20.0/24" accept'
+    zone: public
+    state: enabled
+    permanent: true
+    immediate: true
+  when: inventory_hostname in groups['workers']

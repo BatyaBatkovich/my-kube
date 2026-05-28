@@ -1,0 +1,47 @@
+---
+- name: Create local ~/.kube directory
+  file:
+    path: "{{ lookup('env', 'HOME') }}/.kube"
+    state: directory
+    mode: '0700'
+  delegate_to: localhost
+  become: false
+
+- name: Fetch kubeconfig from master[0]
+  slurp:
+    src: /etc/rancher/k3s/k3s.yaml
+  register: _kubeconfig_raw
+
+- name: Write kubeconfig to controller
+  copy:
+    content: >-
+      {{
+        _kubeconfig_raw.content
+        | b64decode
+        | replace('https://127.0.0.1:' ~ k3s_api_port,
+                  'https://' ~ k3s_vip ~ ':' ~ k3s_api_port)
+        | replace('name: default', 'name: k3s-cyberbaby')
+        | replace('cluster: default', 'cluster: k3s-cyberbaby')
+        | replace('user: default', 'user: k3s-cyberbaby')
+        | replace('current-context: default', 'current-context: k3s-cyberbaby')
+      }}
+    dest: "{{ lookup('env', 'HOME') }}/.kube/k3s-cyberbaby.yaml"
+    mode: '0600'
+  delegate_to: localhost
+  become: false
+
+- name: Show kubeconfig path
+  debug:
+    msg: >-
+      Kubeconfig saved to ~/.kube/k3s-cyberbaby.yaml
+      — use: export KUBECONFIG=~/.kube/k3s-cyberbaby.yaml
+
+- name: Verify cluster nodes via VIP
+  command: >
+    /usr/local/bin/k3s kubectl get nodes -o wide
+  register: _nodes
+  changed_when: false
+
+- name: Print cluster node list
+  debug:
+    msg: "{{ _nodes.stdout_lines }}"
